@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  shell-checks:
+    name: Shell syntax checks
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Check runtime shell syntax
+        run: |
+          bash -n scripts/lib-codexcli-runtime.sh
+          bash -n scripts/codexcli
+          bash -n scripts/codexcli-login
+          bash -n scripts/codexcli-strict
+
+      - name: Check expected files
+        run: |
+          test -f Containerfile
+          test -f README.md
+          test -f docs/runtime-notes.md
+          test -f templates/codex-home/AGENTS.md
+          test -x scripts/codexcli
+          test -x scripts/codexcli-login
+          test -x scripts/codexcli-strict
