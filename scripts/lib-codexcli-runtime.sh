@@ -47,6 +47,8 @@ codexcli_run() {
 
   CODEXCLI_WORKSPACE="$(git rev-parse --show-toplevel 2>/dev/null)" \
     || codexcli_die "current directory is not inside a Git repository"
+  CODEXCLI_GIT_COMMON_DIR="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" \
+    || codexcli_die "could not resolve Git common directory"
   CODEXCLI_CONTAINER_NAME="$(codexcli_container_name)"
   CODEXCLI_HOME_HOST="${HOME}/.local/share/codexcli/codex-home"
 
@@ -69,6 +71,10 @@ codexcli_run() {
     -v "$CODEXCLI_WORKSPACE:/workspace:Z"
     -v "$CODEXCLI_HOME_HOST:/home/codex/.codex:Z"
   )
+
+  if [ -f "$CODEXCLI_WORKSPACE/.git" ]; then
+    podman_args+=(-v "$CODEXCLI_GIT_COMMON_DIR:$CODEXCLI_GIT_COMMON_DIR:Z")
+  fi
 
   if [ "${CODEXCLI_LOGIN_PORT:-false}" = true ]; then
     podman_args+=(--publish 127.0.0.1:1455:1455)
