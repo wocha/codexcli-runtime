@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=lib-codexcli-runtime.sh
+source "$SCRIPT_DIR/lib-codexcli-runtime.sh"
+
+CODEXCLI_IMAGE="${CODEXCLI_IMAGE:-eigen-codexcli:latest}"
+CODEXCLI_STRICT=true
+codexcli_run "$@"
