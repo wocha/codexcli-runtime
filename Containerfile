@@ -2,7 +2,7 @@ FROM node:22-bookworm-slim AS node
 
 FROM python:3.12-bookworm
 
-ARG CODEX_VERSION=0.142.0
+ARG CODEX_VERSION=0.142.5
 
 COPY --from=node /usr/local /usr/local
 
