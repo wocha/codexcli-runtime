@@ -16,6 +16,7 @@ RUN apt-get update \
         less \
         nano \
         openssh-client \
+        poppler-utils \
         ripgrep \
     && rm -rf /var/lib/apt/lists/*
 

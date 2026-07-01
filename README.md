@@ -23,6 +23,9 @@ The wrappers keep Codex state in
 `~/.local/share/codexcli/codex-home`. Set `CODEXCLI_IMAGE` to use a different
 image tag.
 
+The image includes Poppler PDF text extraction tools such as `pdftotext`,
+`pdfinfo`, and likely `pdftohtml`.
+
 ## Modes
 
 - `codexcli` is the normal mode. It uses the Codex `workspace-write` sandbox
@@ -32,7 +35,7 @@ image tag.
 - `codexcli-strict` adds `--cap-drop=ALL` and
   `--security-opt no-new-privileges` for sandbox compatibility comparisons.
 - Append `--doctor` to any wrapper to check the image, tool versions, Git
-  identity, branch, and worktree status without launching Codex.
+  identity, PDF tooling, branch, and worktree status without launching Codex.
 
 All other positional arguments are passed unchanged to Codex.
 

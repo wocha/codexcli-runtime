@@ -94,6 +94,8 @@ codexcli_run() {
       python3 --version
       node --version
       npm --version
+      pdftotext -v 2>&1 | sed -n "1p"
+      pdfinfo -v 2>&1 | sed -n "1p"
       codex --version
       git config user.name
       git config user.email
