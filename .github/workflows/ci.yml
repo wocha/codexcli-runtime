@@ -19,6 +19,15 @@ jobs:
 
       - name: Install CI tools
         run: |
+          # GitHub-hosted runners may include unrelated Microsoft apt sources; this
+          # project only needs Ubuntu packages for shellcheck and podman.
+          for source_file in /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
+            [ -e "$source_file" ] || continue
+            if sudo grep -q 'packages.microsoft.com' "$source_file"; then
+              sudo mv "$source_file" "${source_file}.disabled"
+            fi
+          done
+
           sudo apt-get update
           sudo apt-get install -y shellcheck podman
 
