@@ -17,6 +17,22 @@ codexcli_container_name() {
   printf 'codexcli-%s-%s\n' "$workspace_basename" "$workspace_hash"
 }
 
+codexcli_validate_instance() {
+  case "$1" in
+    ''|*[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-]*)
+      codexcli_die "invalid instance name: use only letters, numbers, dot, underscore, and dash"
+      ;;
+  esac
+}
+
+codexcli_effective_container_name() {
+  if [ -n "$CODEXCLI_INSTANCE" ]; then
+    printf '%s-%s\n' "$CODEXCLI_BASE_CONTAINER_NAME" "$CODEXCLI_INSTANCE"
+  else
+    printf '%s\n' "$CODEXCLI_BASE_CONTAINER_NAME"
+  fi
+}
+
 codexcli_check_container_name() {
   local exists_status
 
@@ -55,12 +71,70 @@ codexcli_require_git_identity() {
 codexcli_run() {
   local doctor=false
   local git_common_mount workspace_mount
+  local cli_instance_set=false
+  local env_instance_set=false
+  local wrapper_ended=false
   local -a podman_args
 
-  if [ "${1-}" = "--doctor" ]; then
-    doctor=true
-    shift
-    [ "$#" -eq 0 ] || codexcli_die "--doctor does not accept arguments"
+  if [ "${CODEXCLI_INSTANCE+x}" = x ]; then
+    env_instance_set=true
+  else
+    CODEXCLI_INSTANCE=''
+  fi
+
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --instance)
+        shift
+        [ "$#" -gt 0 ] || codexcli_die "--instance requires a value"
+        case "$1" in
+          --|--doctor|--instance|--instance=*)
+            codexcli_die "--instance requires a value"
+            ;;
+        esac
+        CODEXCLI_INSTANCE="$1"
+        cli_instance_set=true
+        codexcli_validate_instance "$CODEXCLI_INSTANCE"
+        shift
+        ;;
+      --instance=*)
+        CODEXCLI_INSTANCE="${1#--instance=}"
+        cli_instance_set=true
+        codexcli_validate_instance "$CODEXCLI_INSTANCE"
+        shift
+        ;;
+      --doctor)
+        doctor=true
+        shift
+        ;;
+      --)
+        shift
+        wrapper_ended=true
+        break
+        ;;
+      *)
+        break
+        ;;
+    esac
+  done
+
+  if [ "$cli_instance_set" = false ] && [ "$env_instance_set" = true ]; then
+    [ -n "$CODEXCLI_INSTANCE" ] || codexcli_die "CODEXCLI_INSTANCE must not be empty"
+    codexcli_validate_instance "$CODEXCLI_INSTANCE"
+  fi
+
+  if [ "$doctor" = true ] && [ "$#" -gt 0 ]; then
+    codexcli_die "--doctor does not accept Codex arguments"
+  fi
+
+  if [ "$wrapper_ended" = false ]; then
+    for arg in "$@"; do
+      case "$arg" in
+        --instance|--instance=*)
+          codexcli_die "--instance must appear before Codex arguments; use -- to pass it to Codex"
+          ;;
+      esac
+    done
   fi
 
   command -v git >/dev/null 2>&1 || codexcli_die "git not found"
@@ -71,7 +145,9 @@ codexcli_run() {
     || codexcli_die "current directory is not inside a Git repository"
   CODEXCLI_GIT_COMMON_DIR="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" \
     || codexcli_die "could not resolve Git common directory"
-  CODEXCLI_CONTAINER_NAME="$(codexcli_container_name)"
+  CODEXCLI_BASE_CONTAINER_NAME="$(codexcli_container_name)"
+  CODEXCLI_CONTAINER_NAME="$(codexcli_effective_container_name)"
+  CODEXCLI_INSTANCE_DISPLAY="${CODEXCLI_INSTANCE:-<default>}"
   CODEXCLI_HOME_HOST="${HOME}/.local/share/codexcli/codex-home"
   codexcli_require_git_identity
 
@@ -110,7 +186,15 @@ codexcli_run() {
   )
 
   if [ "$doctor" = true ]; then
-    podman_args+=(--security-opt label=disable -e GIT_OPTIONAL_LOCKS=0)
+    podman_args+=(
+      --security-opt label=disable
+      -e GIT_OPTIONAL_LOCKS=0
+      -e "CODEXCLI_DOCTOR_WORKSPACE=$CODEXCLI_WORKSPACE"
+      -e "CODEXCLI_DOCTOR_BASE_CONTAINER_NAME=$CODEXCLI_BASE_CONTAINER_NAME"
+      -e "CODEXCLI_DOCTOR_INSTANCE=$CODEXCLI_INSTANCE_DISPLAY"
+      -e "CODEXCLI_DOCTOR_CONTAINER_NAME=$CODEXCLI_CONTAINER_NAME"
+      -e "CODEXCLI_DOCTOR_HOME_HOST=$CODEXCLI_HOME_HOST"
+    )
   else
     podman_args+=(-v "$CODEXCLI_HOME_HOST:/home/codex/.codex:Z")
   fi
@@ -134,6 +218,13 @@ codexcli_run() {
         git config --get "$2" || printf "<not configured>\n"
       }
 
+      printf "workspace: %s\n" "$CODEXCLI_DOCTOR_WORKSPACE"
+      printf "base container name: %s\n" "$CODEXCLI_DOCTOR_BASE_CONTAINER_NAME"
+      printf "instance: %s\n" "$CODEXCLI_DOCTOR_INSTANCE"
+      printf "effective container name: %s\n" "$CODEXCLI_DOCTOR_CONTAINER_NAME"
+      printf "host Codex home (normal mode): %s\n" "$CODEXCLI_DOCTOR_HOME_HOST"
+      printf "container CODEX_HOME: %s\n" "$CODEX_HOME"
+      printf "doctor mode: temporary Codex home; workspace and Git mounts are read-only\n"
       pwd
       python3 --version
       node --version

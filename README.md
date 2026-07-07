@@ -41,6 +41,20 @@ want these operating rules to apply across sessions.
 - Append `--doctor` to any wrapper to check the image, tool versions, Git
   identity, PDF tooling, branch, and worktree status without launching Codex.
 
+Named instances let you intentionally run more than one container for the same
+checkout:
+
+```sh
+codexcli --instance review
+codexcli --instance=review
+CODEXCLI_INSTANCE=review codexcli
+```
+
+The `--instance` flag must appear before Codex arguments. `--instance NAME`
+and `--instance=NAME` override `CODEXCLI_INSTANCE`. If a future Codex CLI
+argument is named `--instance`, pass it after `--`, for example
+`codexcli -- --instance value`.
+
 All other positional arguments are passed unchanged to Codex.
 
 ## Repositories and worktrees
@@ -49,14 +63,33 @@ Run a wrapper from anywhere inside a Git checkout. The repository root is
 found with `git rev-parse --show-toplevel`, so normal checkouts and linked Git
 worktrees (whose `.git` is a file) are recognized. Only that root is mounted.
 
-Container names combine the checkout basename with a short SHA-256 hash of its
-full path. Separate worktrees therefore have stable, distinct names and can run
-in parallel. A wrapper refuses to start when its exact container name already
-exists; inspect or remove that container explicitly before retrying.
+By default, container names combine the checkout basename with a short SHA-256
+hash of its full path:
 
-Do not run two agents in the same checkout. Container separation does not
-prevent both agents from editing the same files, index, or branch, so changes
-can be overwritten or combined unpredictably. Use one Git worktree per agent.
+```text
+codexcli-<workspace-slug>-<hash>
+```
+
+With an instance, the instance name is appended:
+
+```text
+codexcli-<workspace-slug>-<hash>-<instance>
+```
+
+Separate worktrees therefore have stable, distinct names and can run in
+parallel. Named instances also have distinct container names. A wrapper refuses
+to start when its exact container name already exists; inspect or remove that
+container explicitly before retrying.
+
+Named instances in the same checkout share the mounted workspace. Use them only
+for read-only work or clearly disjoint files. For overlapping tracked-code
+work, use separate Git worktrees instead. Container separation does not prevent
+agents from editing the same files, index, or branch, so changes can be
+overwritten or combined unpredictably.
+
+All instances share `~/.local/share/codexcli/codex-home` by default. This is
+useful for auth and config reuse, but sessions, history, and lock files may
+also be shared.
 
 See `docs/runtime-notes.md` for runtime caveats, including Git hook handling in
 mounted repositories.
