@@ -76,6 +76,29 @@ codexcli_require_git_identity() {
   fi
 }
 
+codexcli_project_env_files() {
+  local file found=''
+  local -a files=(
+    requirements.txt
+    pyproject.toml
+    flake.nix
+    .devcontainer/devcontainer.json
+    Containerfile
+  )
+
+  for file in "${files[@]}"; do
+    if [ -e "$CODEXCLI_WORKSPACE/$file" ]; then
+      if [ -n "$found" ]; then
+        found="$found, $file"
+      else
+        found="$file"
+      fi
+    fi
+  done
+
+  printf '%s' "${found:-<none>}"
+}
+
 codexcli_run() {
   local doctor=false
   local git_common_mount workspace_mount
@@ -203,6 +226,9 @@ codexcli_run() {
   CODEXCLI_INSTANCE_DISPLAY="${CODEXCLI_INSTANCE:-<default>}"
   CODEXCLI_HOME_HOST="${HOME}/.local/share/codexcli/codex-home"
   codexcli_require_git_identity
+  if [ "$doctor" = true ]; then
+    CODEXCLI_PROJECT_ENV_FILES="$(codexcli_project_env_files)"
+  fi
 
   if [ "$doctor" = false ]; then
     mkdir -p "$CODEXCLI_HOME_HOST"
@@ -248,6 +274,7 @@ codexcli_run() {
       -e "CODEXCLI_DOCTOR_CONTAINER_NAME=$CODEXCLI_CONTAINER_NAME"
       -e "CODEXCLI_DOCTOR_RUNTIME_IMAGE=$CODEXCLI_RUNTIME_IMAGE"
       -e "CODEXCLI_DOCTOR_RUNTIME_IMAGE_SOURCE=$CODEXCLI_RUNTIME_IMAGE_SOURCE"
+      -e "CODEXCLI_DOCTOR_PROJECT_ENV_FILES=$CODEXCLI_PROJECT_ENV_FILES"
       -e "CODEXCLI_DOCTOR_HOME_HOST=$CODEXCLI_HOME_HOST"
     )
   else
@@ -279,6 +306,7 @@ codexcli_run() {
       printf "effective container name: %s\n" "$CODEXCLI_DOCTOR_CONTAINER_NAME"
       printf "runtime image: %s\n" "$CODEXCLI_DOCTOR_RUNTIME_IMAGE"
       printf "runtime image source: %s\n" "$CODEXCLI_DOCTOR_RUNTIME_IMAGE_SOURCE"
+      printf "project environment files: %s\n" "$CODEXCLI_DOCTOR_PROJECT_ENV_FILES"
       printf "host Codex home (normal mode): %s\n" "$CODEXCLI_DOCTOR_HOME_HOST"
       printf "container CODEX_HOME: %s\n" "$CODEX_HOME"
       printf "doctor mode: temporary Codex home; workspace and Git mounts are read-only\n"

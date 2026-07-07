@@ -20,8 +20,8 @@ ln -s "$PWD/scripts/codexcli-strict" ~/bin/codexcli-strict
 ```
 
 The wrappers keep Codex state in
-`~/.local/share/codexcli/codex-home`. Set `CODEXCLI_IMAGE` to use a different
-image tag.
+`~/.local/share/codexcli/codex-home`. The default runtime image is generic and
+unchanged: `eigen-codexcli:latest`.
 
 The image includes Poppler PDF text extraction tools such as `pdftotext`,
 `pdfinfo`, and `pdftohtml`.
@@ -55,7 +55,42 @@ and `--instance=NAME` override `CODEXCLI_INSTANCE`. If a future Codex CLI
 argument is named `--instance`, pass it after `--`, for example
 `codexcli -- --instance value`.
 
+## Project runtime images
+
+Use an explicit runtime image when a repository needs project-specific tools or
+dependencies inside Codex:
+
+```sh
+CODEXCLI_IMAGE=my-eigencv-runtime codexcli
+codexcli --image my-eigencv-runtime
+codexcli --image my-eigencv-runtime --instance render
+```
+
+Image selection precedence is:
+
+1. `--image` overrides `CODEXCLI_IMAGE`.
+2. `CODEXCLI_IMAGE` overrides the default.
+3. The default remains `eigen-codexcli:latest`.
+
+Wrapper flags such as `--image`, `--instance`, and `--doctor` must appear
+before Codex arguments. If a future Codex CLI argument is named `--image`, pass
+it after `--`, for example `codexcli -- --image value`.
+
 All other positional arguments are passed unchanged to Codex.
+
+## Troubleshooting project tools
+
+If a repository tool fails with `ModuleNotFoundError` or a missing binary, stop.
+Do not create fake dependency shims, and do not install project dependencies
+into the generic runtime. Validate the tool on the host or use an explicit
+project runtime image.
+
+Non-goals for the generic runtime:
+
+- no automatic `pip`, `npm`, or `apt` installs
+- no host `.venv` mounting by default
+- no Nix or devcontainer build support yet
+- no fake dependency shims
 
 ## Repositories and worktrees
 
