@@ -17,12 +17,22 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
+      - name: Install CI tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y shellcheck podman
+
       - name: Check runtime shell syntax
         run: |
-          bash -n scripts/lib-codexcli-runtime.sh
-          bash -n scripts/codexcli
-          bash -n scripts/codexcli-login
-          bash -n scripts/codexcli-strict
+          bash -n scripts/*
+
+      - name: Run ShellCheck
+        run: |
+          shellcheck -x scripts/*
+
+      - name: Build runtime image
+        run: |
+          podman build -t codexcli-runtime-ci-smoke .
 
       - name: Check expected files
         run: |

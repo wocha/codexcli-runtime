@@ -28,9 +28,5 @@ WORKDIR /workspace
 
 ENV HOME=/home/codex
 ENV CODEX_HOME=/home/codex/.codex
-ENV GIT_AUTHOR_NAME="Timo Bigdon"
-ENV GIT_AUTHOR_EMAIL="timo@bigdon.de"
-ENV GIT_COMMITTER_NAME="Timo Bigdon"
-ENV GIT_COMMITTER_EMAIL="timo@bigdon.de"
 
 CMD ["codex"]
