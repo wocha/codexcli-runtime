@@ -18,6 +18,11 @@ The generic runtime intentionally does not include every project's dependencies,
 and project images should be explicit and reviewable. Missing dependencies
 should fail loudly instead of causing shims or local workarounds.
 
+Project images may temporarily use `USER root` for `apt-get` or other install
+steps, then should return to `USER codex`. The base runtime provides the
+`codex` user and `/home/codex/.codex`, while the launcher may still override
+the process user to the host UID/GID for bind-mounted workspace compatibility.
+
 ## Git hooks and repository trust
 
 The runtime sets `core.hooksPath=/dev/null` inside the container so Git commands
@@ -31,10 +36,15 @@ Git operations that may execute hooks or rely on repository-local config.
 
 ## Named instances
 
-Named instances isolate container names, not the workspace. They do not isolate
-the Git index, current branch, Git common directory, or Codex home. Use them for
-read-only checks or clearly disjoint files; use separate Git worktrees for real
-parallel implementation work.
+Named instances isolate container names and Codex writable state, not the
+workspace. They do not isolate the Git index, current branch, or Git common
+directory. Use them for read-only checks or clearly disjoint files; use separate
+Git worktrees for real parallel implementation work.
+
+Default runs use `~/.local/share/codexcli/codex-home`. Named instances use
+`~/.local/share/codexcli/instances/<project-key>/<instance>/codex-home` and
+seed that directory from the default Codex home on first use when the default
+exists. The default Codex home is not moved or deleted.
 
 `codexcli-login` parallelism is still limited by the fixed
 `127.0.0.1:1455` login callback port.

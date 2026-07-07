@@ -22,11 +22,16 @@ RUN apt-get update \
 
 RUN npm install -g @openai/codex@${CODEX_VERSION}
 
-RUN mkdir -p /home/codex/.codex && chmod -R 0777 /home/codex
+RUN useradd --create-home --user-group --home-dir /home/codex --shell /bin/bash codex \
+    && mkdir -p /home/codex/.codex \
+    && chown -R codex:codex /home/codex \
+    && chmod 0777 /home/codex/.codex
 
 WORKDIR /workspace
 
 ENV HOME=/home/codex
 ENV CODEX_HOME=/home/codex/.codex
+
+USER codex
 
 CMD ["codex"]

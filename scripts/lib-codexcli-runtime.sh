@@ -6,6 +6,10 @@ codexcli_die() {
 }
 
 codexcli_container_name() {
+  printf 'codexcli-%s\n' "$(codexcli_project_key)"
+}
+
+codexcli_project_key() {
   local workspace_basename workspace_hash
 
   workspace_basename="$(basename "$CODEXCLI_WORKSPACE")"
@@ -14,7 +18,7 @@ codexcli_container_name() {
   workspace_hash="$(printf '%s' "$CODEXCLI_WORKSPACE" \
     | sha256sum | cut -c 1-12)"
 
-  printf 'codexcli-%s-%s\n' "$workspace_basename" "$workspace_hash"
+  printf '%s-%s\n' "$workspace_basename" "$workspace_hash"
 }
 
 codexcli_validate_instance() {
@@ -97,6 +101,51 @@ codexcli_project_env_files() {
   done
 
   printf '%s' "${found:-<none>}"
+}
+
+codexcli_default_home_host() {
+  printf '%s/.local/share/codexcli/codex-home\n' "$HOME"
+}
+
+codexcli_instance_home_host() {
+  printf '%s/.local/share/codexcli/instances/%s/%s/codex-home\n' \
+    "$HOME" "$CODEXCLI_PROJECT_KEY" "$CODEXCLI_INSTANCE"
+}
+
+codexcli_select_home_host() {
+  CODEXCLI_DEFAULT_HOME_HOST="$(codexcli_default_home_host)"
+  if [ -n "$CODEXCLI_INSTANCE" ]; then
+    CODEXCLI_HOME_HOST="$(codexcli_instance_home_host)"
+    CODEXCLI_HOME_SOURCE="instance-isolated"
+  else
+    CODEXCLI_HOME_HOST="$CODEXCLI_DEFAULT_HOME_HOST"
+    CODEXCLI_HOME_SOURCE="default"
+  fi
+}
+
+codexcli_prepare_home_host() {
+  if [ "$CODEXCLI_HOME_SOURCE" = "instance-isolated" ]; then
+    if [ ! -d "$CODEXCLI_HOME_HOST" ]; then
+      mkdir -p "$(dirname "$CODEXCLI_HOME_HOST")"
+      if [ -d "$CODEXCLI_DEFAULT_HOME_HOST" ]; then
+        cp -a "$CODEXCLI_DEFAULT_HOME_HOST" "$CODEXCLI_HOME_HOST"
+      else
+        mkdir -p "$CODEXCLI_HOME_HOST"
+      fi
+    fi
+  else
+    mkdir -p "$CODEXCLI_HOME_HOST"
+  fi
+}
+
+codexcli_home_writable_status() {
+  if [ -d "$CODEXCLI_HOME_HOST" ] && [ -w "$CODEXCLI_HOME_HOST" ]; then
+    printf 'writable'
+  elif [ -e "$CODEXCLI_HOME_HOST" ]; then
+    printf 'not writable'
+  else
+    printf 'not created'
+  fi
 }
 
 codexcli_run() {
@@ -221,20 +270,22 @@ codexcli_run() {
     || codexcli_die "current directory is not inside a Git repository"
   CODEXCLI_GIT_COMMON_DIR="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" \
     || codexcli_die "could not resolve Git common directory"
+  CODEXCLI_PROJECT_KEY="$(codexcli_project_key)"
   CODEXCLI_BASE_CONTAINER_NAME="$(codexcli_container_name)"
   CODEXCLI_CONTAINER_NAME="$(codexcli_effective_container_name)"
   CODEXCLI_INSTANCE_DISPLAY="${CODEXCLI_INSTANCE:-<default>}"
-  CODEXCLI_HOME_HOST="${HOME}/.local/share/codexcli/codex-home"
+  codexcli_select_home_host
   codexcli_require_git_identity
   if [ "$doctor" = true ]; then
     CODEXCLI_PROJECT_ENV_FILES="$(codexcli_project_env_files)"
   fi
 
   if [ "$doctor" = false ]; then
-    mkdir -p "$CODEXCLI_HOME_HOST"
+    codexcli_prepare_home_host
     workspace_mount="$CODEXCLI_WORKSPACE:/workspace:Z"
     git_common_mount="$CODEXCLI_GIT_COMMON_DIR:$CODEXCLI_GIT_COMMON_DIR:Z"
   else
+    CODEXCLI_HOME_WRITABLE="$(codexcli_home_writable_status)"
     workspace_mount="$CODEXCLI_WORKSPACE:/workspace:ro"
     git_common_mount="$CODEXCLI_GIT_COMMON_DIR:$CODEXCLI_GIT_COMMON_DIR:ro"
   fi
@@ -269,6 +320,7 @@ codexcli_run() {
       --security-opt label=disable
       -e GIT_OPTIONAL_LOCKS=0
       -e "CODEXCLI_DOCTOR_WORKSPACE=$CODEXCLI_WORKSPACE"
+      -e "CODEXCLI_DOCTOR_PROJECT_KEY=$CODEXCLI_PROJECT_KEY"
       -e "CODEXCLI_DOCTOR_BASE_CONTAINER_NAME=$CODEXCLI_BASE_CONTAINER_NAME"
       -e "CODEXCLI_DOCTOR_INSTANCE=$CODEXCLI_INSTANCE_DISPLAY"
       -e "CODEXCLI_DOCTOR_CONTAINER_NAME=$CODEXCLI_CONTAINER_NAME"
@@ -276,6 +328,9 @@ codexcli_run() {
       -e "CODEXCLI_DOCTOR_RUNTIME_IMAGE_SOURCE=$CODEXCLI_RUNTIME_IMAGE_SOURCE"
       -e "CODEXCLI_DOCTOR_PROJECT_ENV_FILES=$CODEXCLI_PROJECT_ENV_FILES"
       -e "CODEXCLI_DOCTOR_HOME_HOST=$CODEXCLI_HOME_HOST"
+      -e "CODEXCLI_DOCTOR_HOME_SOURCE=$CODEXCLI_HOME_SOURCE"
+      -e "CODEXCLI_DOCTOR_HOME_WRITABLE=$CODEXCLI_HOME_WRITABLE"
+      -e "CODEXCLI_DOCTOR_USER_EXPECTATION=host uid/gid via --userns=keep-id"
     )
   else
     podman_args+=(-v "$CODEXCLI_HOME_HOST:/home/codex/.codex:Z")
@@ -301,14 +356,18 @@ codexcli_run() {
       }
 
       printf "workspace: %s\n" "$CODEXCLI_DOCTOR_WORKSPACE"
+      printf "project key: %s\n" "$CODEXCLI_DOCTOR_PROJECT_KEY"
       printf "base container name: %s\n" "$CODEXCLI_DOCTOR_BASE_CONTAINER_NAME"
       printf "instance: %s\n" "$CODEXCLI_DOCTOR_INSTANCE"
       printf "effective container name: %s\n" "$CODEXCLI_DOCTOR_CONTAINER_NAME"
       printf "runtime image: %s\n" "$CODEXCLI_DOCTOR_RUNTIME_IMAGE"
       printf "runtime image source: %s\n" "$CODEXCLI_DOCTOR_RUNTIME_IMAGE_SOURCE"
       printf "project environment files: %s\n" "$CODEXCLI_DOCTOR_PROJECT_ENV_FILES"
-      printf "host Codex home (normal mode): %s\n" "$CODEXCLI_DOCTOR_HOME_HOST"
+      printf "selected Codex home: %s\n" "$CODEXCLI_DOCTOR_HOME_HOST"
+      printf "Codex home source: %s\n" "$CODEXCLI_DOCTOR_HOME_SOURCE"
+      printf "Codex home writable check: %s\n" "$CODEXCLI_DOCTOR_HOME_WRITABLE"
       printf "container CODEX_HOME: %s\n" "$CODEX_HOME"
+      printf "container user expectation: %s\n" "$CODEXCLI_DOCTOR_USER_EXPECTATION"
       printf "doctor mode: temporary Codex home; workspace and Git mounts are read-only\n"
       pwd
       python3 --version

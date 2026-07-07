@@ -29,10 +29,21 @@ jobs:
       - name: Run ShellCheck
         run: |
           shellcheck -x scripts/*
+          shellcheck -x tests/*
+
+      - name: Run runtime tests
+        run: |
+          bash tests/runtime-home-selection.sh
 
       - name: Build runtime image
         run: |
           podman build -t codexcli-runtime-ci-smoke .
+
+      - name: Check runtime user
+        run: |
+          podman run --rm codexcli-runtime-ci-smoke getent passwd codex
+          podman run --rm codexcli-runtime-ci-smoke id codex
+          podman run --rm codexcli-runtime-ci-smoke sh -lc 'test -d /home/codex/.codex && test -w /home/codex/.codex'
 
       - name: Check expected files
         run: |

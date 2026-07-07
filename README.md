@@ -19,9 +19,10 @@ ln -s "$PWD/scripts/codexcli-login" ~/bin/codexcli-login
 ln -s "$PWD/scripts/codexcli-strict" ~/bin/codexcli-strict
 ```
 
-The wrappers keep Codex state in
-`~/.local/share/codexcli/codex-home`. The default runtime image is generic and
-unchanged: `eigen-codexcli:latest`.
+The wrappers keep default Codex state in
+`~/.local/share/codexcli/codex-home`. Named instances use isolated Codex homes
+under `~/.local/share/codexcli/instances/<project-key>/<instance>/codex-home`.
+The default runtime image is generic and unchanged: `eigen-codexcli:latest`.
 
 The image includes Poppler PDF text extraction tools such as `pdftotext`,
 `pdfinfo`, and `pdftohtml`.
@@ -42,7 +43,7 @@ want these operating rules to apply across sessions.
   identity, PDF tooling, branch, and worktree status without launching Codex.
 
 Named instances let you intentionally run more than one container for the same
-checkout:
+checkout, with separate container names and separate writable Codex state:
 
 ```sh
 codexcli --instance review
@@ -77,6 +78,11 @@ before Codex arguments. If a future Codex CLI argument is named `--image`, pass
 it after `--`, for example `codexcli -- --image value`.
 
 All other positional arguments are passed unchanged to Codex.
+
+Project images can temporarily switch to `USER root` for package installs, but
+should return to `USER codex` when the image is ready to run. The generic
+launcher may still run the container process with the host UID/GID for
+bind-mounted workspace write compatibility.
 
 ## Troubleshooting project tools
 
@@ -116,15 +122,16 @@ parallel. Named instances also have distinct container names. A wrapper refuses
 to start when its exact container name already exists; inspect or remove that
 container explicitly before retrying.
 
-Named instances in the same checkout share the mounted workspace. Use them only
-for read-only work or clearly disjoint files. For overlapping tracked-code
-work, use separate Git worktrees instead. Container separation does not prevent
-agents from editing the same files, index, or branch, so changes can be
-overwritten or combined unpredictably.
+Named instances in the same checkout share the mounted workspace and Git state,
+but not Codex writable state. Use them only for read-only work or clearly
+disjoint files. For overlapping tracked-code work, use separate Git worktrees
+instead. Container separation does not prevent agents from editing the same
+files, index, or branch, so changes can be overwritten or combined
+unpredictably.
 
-All instances share `~/.local/share/codexcli/codex-home` by default. This is
-useful for auth and config reuse, but sessions, history, and lock files may
-also be shared.
+When a named instance is first used, its Codex home is seeded from the default
+`~/.local/share/codexcli/codex-home` if that directory exists. The default home
+is not moved or deleted.
 
 See `docs/runtime-notes.md` for runtime caveats, including Git hook handling in
 mounted repositories.
