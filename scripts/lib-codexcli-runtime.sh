@@ -17,6 +17,22 @@ codexcli_container_name() {
   printf 'codexcli-%s-%s\n' "$workspace_basename" "$workspace_hash"
 }
 
+codexcli_validate_instance() {
+  case "$1" in
+    ''|*[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-]*)
+      codexcli_die "invalid instance name: use only letters, numbers, dot, underscore, and dash"
+      ;;
+  esac
+}
+
+codexcli_effective_container_name() {
+  if [ -n "$CODEXCLI_INSTANCE" ]; then
+    printf '%s-%s\n' "$CODEXCLI_BASE_CONTAINER_NAME" "$CODEXCLI_INSTANCE"
+  else
+    printf '%s\n' "$CODEXCLI_BASE_CONTAINER_NAME"
+  fi
+}
+
 codexcli_check_container_name() {
   local exists_status
 
@@ -55,12 +71,70 @@ codexcli_require_git_identity() {
 codexcli_run() {
   local doctor=false
   local git_common_mount workspace_mount
+  local cli_instance_set=false
+  local env_instance_set=false
+  local wrapper_ended=false
   local -a podman_args
 
-  if [ "${1-}" = "--doctor" ]; then
-    doctor=true
-    shift
-    [ "$#" -eq 0 ] || codexcli_die "--doctor does not accept arguments"
+  if [ "${CODEXCLI_INSTANCE+x}" = x ]; then
+    env_instance_set=true
+  else
+    CODEXCLI_INSTANCE=''
+  fi
+
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --instance)
+        shift
+        [ "$#" -gt 0 ] || codexcli_die "--instance requires a value"
+        case "$1" in
+          --|--doctor|--instance|--instance=*)
+            codexcli_die "--instance requires a value"
+            ;;
+        esac
+        CODEXCLI_INSTANCE="$1"
+        cli_instance_set=true
+        codexcli_validate_instance "$CODEXCLI_INSTANCE"
+        shift
+        ;;
+      --instance=*)
+        CODEXCLI_INSTANCE="${1#--instance=}"
+        cli_instance_set=true
+        codexcli_validate_instance "$CODEXCLI_INSTANCE"
+        shift
+        ;;
+      --doctor)
+        doctor=true
+        shift
+        ;;
+      --)
+        shift
+        wrapper_ended=true
+        break
+        ;;
+      *)
+        break
+        ;;
+    esac
+  done
+
+  if [ "$cli_instance_set" = false ] && [ "$env_instance_set" = true ]; then
+    [ -n "$CODEXCLI_INSTANCE" ] || codexcli_die "CODEXCLI_INSTANCE must not be empty"
+    codexcli_validate_instance "$CODEXCLI_INSTANCE"
+  fi
+
+  if [ "$doctor" = true ] && [ "$#" -gt 0 ]; then
+    codexcli_die "--doctor does not accept Codex arguments"
+  fi
+
+  if [ "$wrapper_ended" = false ]; then
+    for arg in "$@"; do
+      case "$arg" in
+        --instance|--instance=*)
+          codexcli_die "--instance must appear before Codex arguments; use -- to pass it to Codex"
+          ;;
+      esac
+    done
   fi
 
   command -v git >/dev/null 2>&1 || codexcli_die "git not found"
@@ -71,7 +145,8 @@ codexcli_run() {
     || codexcli_die "current directory is not inside a Git repository"
   CODEXCLI_GIT_COMMON_DIR="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" \
     || codexcli_die "could not resolve Git common directory"
-  CODEXCLI_CONTAINER_NAME="$(codexcli_container_name)"
+  CODEXCLI_BASE_CONTAINER_NAME="$(codexcli_container_name)"
+  CODEXCLI_CONTAINER_NAME="$(codexcli_effective_container_name)"
   CODEXCLI_HOME_HOST="${HOME}/.local/share/codexcli/codex-home"
   codexcli_require_git_identity
 
