@@ -31,8 +31,30 @@ codexcli_check_container_name() {
   fi
 }
 
+codexcli_git_config_value() {
+  local key value
+
+  key="$1"
+  value="$(git -C "$CODEXCLI_WORKSPACE" config --get "$key" 2>/dev/null || true)"
+  if [ -z "$value" ]; then
+    value="$(git config --global --get "$key" 2>/dev/null || true)"
+  fi
+
+  printf '%s' "$value"
+}
+
+codexcli_require_git_identity() {
+  CODEXCLI_GIT_USER_NAME="$(codexcli_git_config_value user.name)"
+  CODEXCLI_GIT_USER_EMAIL="$(codexcli_git_config_value user.email)"
+
+  if [ -z "$CODEXCLI_GIT_USER_NAME" ] || [ -z "$CODEXCLI_GIT_USER_EMAIL" ]; then
+    codexcli_die "Git identity is not configured. Set git config --global user.name and user.email on the host."
+  fi
+}
+
 codexcli_run() {
   local doctor=false
+  local git_common_mount workspace_mount
   local -a podman_args
 
   if [ "${1-}" = "--doctor" ]; then
@@ -51,8 +73,17 @@ codexcli_run() {
     || codexcli_die "could not resolve Git common directory"
   CODEXCLI_CONTAINER_NAME="$(codexcli_container_name)"
   CODEXCLI_HOME_HOST="${HOME}/.local/share/codexcli/codex-home"
+  codexcli_require_git_identity
 
-  mkdir -p "$CODEXCLI_HOME_HOST"
+  if [ "$doctor" = false ]; then
+    mkdir -p "$CODEXCLI_HOME_HOST"
+    workspace_mount="$CODEXCLI_WORKSPACE:/workspace:Z"
+    git_common_mount="$CODEXCLI_GIT_COMMON_DIR:$CODEXCLI_GIT_COMMON_DIR:Z"
+  else
+    workspace_mount="$CODEXCLI_WORKSPACE:/workspace:ro"
+    git_common_mount="$CODEXCLI_GIT_COMMON_DIR:$CODEXCLI_GIT_COMMON_DIR:ro"
+  fi
+
   codexcli_check_container_name
 
   podman_args=(
@@ -64,16 +95,28 @@ codexcli_run() {
     --network slirp4netns:allow_host_loopback=false
     -e HOME=/home/codex
     -e CODEX_HOME=/home/codex/.codex
-    -e 'GIT_AUTHOR_NAME=Timo Bigdon'
-    -e GIT_AUTHOR_EMAIL=timo@bigdon.de
-    -e 'GIT_COMMITTER_NAME=Timo Bigdon'
-    -e GIT_COMMITTER_EMAIL=timo@bigdon.de
-    -v "$CODEXCLI_WORKSPACE:/workspace:Z"
-    -v "$CODEXCLI_HOME_HOST:/home/codex/.codex:Z"
+    -e GIT_CONFIG_COUNT=3
+    -e GIT_CONFIG_KEY_0=user.name
+    -e "GIT_CONFIG_VALUE_0=$CODEXCLI_GIT_USER_NAME"
+    -e GIT_CONFIG_KEY_1=user.email
+    -e "GIT_CONFIG_VALUE_1=$CODEXCLI_GIT_USER_EMAIL"
+    -e GIT_CONFIG_KEY_2=core.hooksPath
+    -e GIT_CONFIG_VALUE_2=/dev/null
+    -e "GIT_AUTHOR_NAME=$CODEXCLI_GIT_USER_NAME"
+    -e "GIT_AUTHOR_EMAIL=$CODEXCLI_GIT_USER_EMAIL"
+    -e "GIT_COMMITTER_NAME=$CODEXCLI_GIT_USER_NAME"
+    -e "GIT_COMMITTER_EMAIL=$CODEXCLI_GIT_USER_EMAIL"
+    -v "$workspace_mount"
   )
 
+  if [ "$doctor" = true ]; then
+    podman_args+=(--security-opt label=disable -e GIT_OPTIONAL_LOCKS=0)
+  else
+    podman_args+=(-v "$CODEXCLI_HOME_HOST:/home/codex/.codex:Z")
+  fi
+
   if [ -f "$CODEXCLI_WORKSPACE/.git" ]; then
-    podman_args+=(-v "$CODEXCLI_GIT_COMMON_DIR:$CODEXCLI_GIT_COMMON_DIR:Z")
+    podman_args+=(-v "$git_common_mount")
   fi
 
   if [ "${CODEXCLI_LOGIN_PORT:-false}" = true ]; then
@@ -86,10 +129,11 @@ codexcli_run() {
   if [ "$doctor" = true ]; then
     exec podman "${podman_args[@]}" "$CODEXCLI_IMAGE" bash -lc '
       set -Eeuo pipefail
-      git config --global user.name "Timo Bigdon"
-      git config --global user.email "timo@bigdon.de"
-      git config --local user.name "Timo Bigdon"
-      git config --local user.email "timo@bigdon.de"
+      print_git_config() {
+        printf "%s: " "$1"
+        git config --get "$2" || printf "<not configured>\n"
+      }
+
       pwd
       python3 --version
       node --version
@@ -97,8 +141,9 @@ codexcli_run() {
       pdftotext -v 2>&1 | sed -n "1p"
       pdfinfo -v 2>&1 | sed -n "1p"
       codex --version
-      git config user.name
-      git config user.email
+      print_git_config "git user.name" user.name
+      print_git_config "git user.email" user.email
+      print_git_config "git core.hooksPath" core.hooksPath
       git branch --show-current
       git status --short
     '
@@ -107,10 +152,6 @@ codexcli_run() {
   podman_args+=(-it)
   exec podman "${podman_args[@]}" "$CODEXCLI_IMAGE" bash -lc '
     set -Eeuo pipefail
-    git config --global user.name "Timo Bigdon"
-    git config --global user.email "timo@bigdon.de"
-    git config --local user.name "Timo Bigdon"
-    git config --local user.email "timo@bigdon.de"
     exec codex --cd /workspace --sandbox workspace-write \
       --ask-for-approval on-request "$@"
   ' bash "$@"
