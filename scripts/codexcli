@@ -9,5 +9,5 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "$SCRIPT_PATH")" && pwd)"
 # shellcheck source=scripts/lib-codexcli-runtime.sh
 source "$SCRIPT_DIR/lib-codexcli-runtime.sh"
 
-CODEXCLI_IMAGE="${CODEXCLI_IMAGE:-eigen-codexcli:latest}"
+CODEXCLI_DEFAULT_IMAGE="eigen-codexcli:latest"
 codexcli_run "$@"

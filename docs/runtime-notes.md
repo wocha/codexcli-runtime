@@ -11,6 +11,13 @@ PDF migration workflows must extract text from the actual source PDFs. If
 `pdftotext` is unavailable, or extraction is empty or unusable, Codex must stop
 rather than reconstructing content from memory.
 
+## Project runtime images
+
+Project images are the supported way to run repo-specific tools inside Codex.
+The generic runtime intentionally does not include every project's dependencies,
+and project images should be explicit and reviewable. Missing dependencies
+should fail loudly instead of causing shims or local workarounds.
+
 ## Git hooks and repository trust
 
 The runtime sets `core.hooksPath=/dev/null` inside the container so Git commands

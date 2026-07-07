@@ -25,6 +25,14 @@ codexcli_validate_instance() {
   esac
 }
 
+codexcli_validate_image() {
+  case "$1" in
+    ''|*[[:space:][:cntrl:]]*)
+      codexcli_die "invalid image: must not be empty or contain whitespace/control characters"
+      ;;
+  esac
+}
+
 codexcli_effective_container_name() {
   if [ -n "$CODEXCLI_INSTANCE" ]; then
     printf '%s-%s\n' "$CODEXCLI_BASE_CONTAINER_NAME" "$CODEXCLI_INSTANCE"
@@ -68,11 +76,37 @@ codexcli_require_git_identity() {
   fi
 }
 
+codexcli_project_env_files() {
+  local file found=''
+  local -a files=(
+    requirements.txt
+    pyproject.toml
+    flake.nix
+    .devcontainer/devcontainer.json
+    Containerfile
+  )
+
+  for file in "${files[@]}"; do
+    if [ -e "$CODEXCLI_WORKSPACE/$file" ]; then
+      if [ -n "$found" ]; then
+        found="$found, $file"
+      else
+        found="$file"
+      fi
+    fi
+  done
+
+  printf '%s' "${found:-<none>}"
+}
+
 codexcli_run() {
   local doctor=false
   local git_common_mount workspace_mount
   local cli_instance_set=false
+  local cli_image=''
+  local cli_image_set=false
   local env_instance_set=false
+  local env_image_set=false
   local wrapper_ended=false
   local -a podman_args
 
@@ -81,14 +115,38 @@ codexcli_run() {
   else
     CODEXCLI_INSTANCE=''
   fi
+  if [ "${CODEXCLI_IMAGE+x}" = x ]; then
+    env_image_set=true
+  else
+    CODEXCLI_IMAGE=''
+  fi
 
   while [ "$#" -gt 0 ]; do
     case "$1" in
+      --image)
+        shift
+        [ "$#" -gt 0 ] || codexcli_die "--image requires a value"
+        case "$1" in
+          --|--doctor|--instance|--instance=*|--image|--image=*|--*)
+            codexcli_die "--image requires a value"
+            ;;
+        esac
+        cli_image="$1"
+        cli_image_set=true
+        codexcli_validate_image "$cli_image"
+        shift
+        ;;
+      --image=*)
+        cli_image="${1#--image=}"
+        cli_image_set=true
+        codexcli_validate_image "$cli_image"
+        shift
+        ;;
       --instance)
         shift
         [ "$#" -gt 0 ] || codexcli_die "--instance requires a value"
         case "$1" in
-          --|--doctor|--instance|--instance=*)
+          --|--doctor|--instance|--instance=*|--image|--image=*)
             codexcli_die "--instance requires a value"
             ;;
         esac
@@ -122,6 +180,18 @@ codexcli_run() {
     [ -n "$CODEXCLI_INSTANCE" ] || codexcli_die "CODEXCLI_INSTANCE must not be empty"
     codexcli_validate_instance "$CODEXCLI_INSTANCE"
   fi
+  if [ "$cli_image_set" = true ]; then
+    CODEXCLI_RUNTIME_IMAGE="$cli_image"
+    CODEXCLI_RUNTIME_IMAGE_SOURCE="CLI --image"
+  elif [ "$env_image_set" = true ]; then
+    codexcli_validate_image "$CODEXCLI_IMAGE"
+    CODEXCLI_RUNTIME_IMAGE="$CODEXCLI_IMAGE"
+    CODEXCLI_RUNTIME_IMAGE_SOURCE="CODEXCLI_IMAGE"
+  else
+    CODEXCLI_RUNTIME_IMAGE="${CODEXCLI_DEFAULT_IMAGE:-}"
+    CODEXCLI_RUNTIME_IMAGE_SOURCE="default"
+    codexcli_validate_image "$CODEXCLI_RUNTIME_IMAGE"
+  fi
 
   if [ "$doctor" = true ] && [ "$#" -gt 0 ]; then
     codexcli_die "--doctor does not accept Codex arguments"
@@ -130,8 +200,14 @@ codexcli_run() {
   if [ "$wrapper_ended" = false ]; then
     for arg in "$@"; do
       case "$arg" in
+        --)
+          break
+          ;;
         --instance|--instance=*)
           codexcli_die "--instance must appear before Codex arguments; use -- to pass it to Codex"
+          ;;
+        --image|--image=*)
+          codexcli_die "--image must appear before Codex arguments; use -- to pass it to Codex"
           ;;
       esac
     done
@@ -150,6 +226,9 @@ codexcli_run() {
   CODEXCLI_INSTANCE_DISPLAY="${CODEXCLI_INSTANCE:-<default>}"
   CODEXCLI_HOME_HOST="${HOME}/.local/share/codexcli/codex-home"
   codexcli_require_git_identity
+  if [ "$doctor" = true ]; then
+    CODEXCLI_PROJECT_ENV_FILES="$(codexcli_project_env_files)"
+  fi
 
   if [ "$doctor" = false ]; then
     mkdir -p "$CODEXCLI_HOME_HOST"
@@ -193,6 +272,9 @@ codexcli_run() {
       -e "CODEXCLI_DOCTOR_BASE_CONTAINER_NAME=$CODEXCLI_BASE_CONTAINER_NAME"
       -e "CODEXCLI_DOCTOR_INSTANCE=$CODEXCLI_INSTANCE_DISPLAY"
       -e "CODEXCLI_DOCTOR_CONTAINER_NAME=$CODEXCLI_CONTAINER_NAME"
+      -e "CODEXCLI_DOCTOR_RUNTIME_IMAGE=$CODEXCLI_RUNTIME_IMAGE"
+      -e "CODEXCLI_DOCTOR_RUNTIME_IMAGE_SOURCE=$CODEXCLI_RUNTIME_IMAGE_SOURCE"
+      -e "CODEXCLI_DOCTOR_PROJECT_ENV_FILES=$CODEXCLI_PROJECT_ENV_FILES"
       -e "CODEXCLI_DOCTOR_HOME_HOST=$CODEXCLI_HOME_HOST"
     )
   else
@@ -211,7 +293,7 @@ codexcli_run() {
   fi
 
   if [ "$doctor" = true ]; then
-    exec podman "${podman_args[@]}" "$CODEXCLI_IMAGE" bash -lc '
+    exec podman "${podman_args[@]}" "$CODEXCLI_RUNTIME_IMAGE" bash -lc '
       set -Eeuo pipefail
       print_git_config() {
         printf "%s: " "$1"
@@ -222,6 +304,9 @@ codexcli_run() {
       printf "base container name: %s\n" "$CODEXCLI_DOCTOR_BASE_CONTAINER_NAME"
       printf "instance: %s\n" "$CODEXCLI_DOCTOR_INSTANCE"
       printf "effective container name: %s\n" "$CODEXCLI_DOCTOR_CONTAINER_NAME"
+      printf "runtime image: %s\n" "$CODEXCLI_DOCTOR_RUNTIME_IMAGE"
+      printf "runtime image source: %s\n" "$CODEXCLI_DOCTOR_RUNTIME_IMAGE_SOURCE"
+      printf "project environment files: %s\n" "$CODEXCLI_DOCTOR_PROJECT_ENV_FILES"
       printf "host Codex home (normal mode): %s\n" "$CODEXCLI_DOCTOR_HOME_HOST"
       printf "container CODEX_HOME: %s\n" "$CODEX_HOME"
       printf "doctor mode: temporary Codex home; workspace and Git mounts are read-only\n"
@@ -241,7 +326,7 @@ codexcli_run() {
   fi
 
   podman_args+=(-it)
-  exec podman "${podman_args[@]}" "$CODEXCLI_IMAGE" bash -lc '
+  exec podman "${podman_args[@]}" "$CODEXCLI_RUNTIME_IMAGE" bash -lc '
     set -Eeuo pipefail
     exec codex --cd /workspace --sandbox workspace-write \
       --ask-for-approval on-request "$@"
