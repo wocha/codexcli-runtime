@@ -21,3 +21,13 @@ modify `.git/config` in mounted repositories.
 Treat `.git/hooks` and `.git/config` as agent-writable after a session in an
 untrusted workspace. Review them before host-side commits, checkouts, or other
 Git operations that may execute hooks or rely on repository-local config.
+
+## Named instances
+
+Named instances isolate container names, not the workspace. They do not isolate
+the Git index, current branch, Git common directory, or Codex home. Use them for
+read-only checks or clearly disjoint files; use separate Git worktrees for real
+parallel implementation work.
+
+`codexcli-login` parallelism is still limited by the fixed
+`127.0.0.1:1455` login callback port.

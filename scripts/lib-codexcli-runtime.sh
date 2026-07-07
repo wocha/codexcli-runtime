@@ -147,6 +147,7 @@ codexcli_run() {
     || codexcli_die "could not resolve Git common directory"
   CODEXCLI_BASE_CONTAINER_NAME="$(codexcli_container_name)"
   CODEXCLI_CONTAINER_NAME="$(codexcli_effective_container_name)"
+  CODEXCLI_INSTANCE_DISPLAY="${CODEXCLI_INSTANCE:-<default>}"
   CODEXCLI_HOME_HOST="${HOME}/.local/share/codexcli/codex-home"
   codexcli_require_git_identity
 
@@ -185,7 +186,15 @@ codexcli_run() {
   )
 
   if [ "$doctor" = true ]; then
-    podman_args+=(--security-opt label=disable -e GIT_OPTIONAL_LOCKS=0)
+    podman_args+=(
+      --security-opt label=disable
+      -e GIT_OPTIONAL_LOCKS=0
+      -e "CODEXCLI_DOCTOR_WORKSPACE=$CODEXCLI_WORKSPACE"
+      -e "CODEXCLI_DOCTOR_BASE_CONTAINER_NAME=$CODEXCLI_BASE_CONTAINER_NAME"
+      -e "CODEXCLI_DOCTOR_INSTANCE=$CODEXCLI_INSTANCE_DISPLAY"
+      -e "CODEXCLI_DOCTOR_CONTAINER_NAME=$CODEXCLI_CONTAINER_NAME"
+      -e "CODEXCLI_DOCTOR_HOME_HOST=$CODEXCLI_HOME_HOST"
+    )
   else
     podman_args+=(-v "$CODEXCLI_HOME_HOST:/home/codex/.codex:Z")
   fi
@@ -209,6 +218,13 @@ codexcli_run() {
         git config --get "$2" || printf "<not configured>\n"
       }
 
+      printf "workspace: %s\n" "$CODEXCLI_DOCTOR_WORKSPACE"
+      printf "base container name: %s\n" "$CODEXCLI_DOCTOR_BASE_CONTAINER_NAME"
+      printf "instance: %s\n" "$CODEXCLI_DOCTOR_INSTANCE"
+      printf "effective container name: %s\n" "$CODEXCLI_DOCTOR_CONTAINER_NAME"
+      printf "host Codex home (normal mode): %s\n" "$CODEXCLI_DOCTOR_HOME_HOST"
+      printf "container CODEX_HOME: %s\n" "$CODEX_HOME"
+      printf "doctor mode: temporary Codex home; workspace and Git mounts are read-only\n"
       pwd
       python3 --version
       node --version
