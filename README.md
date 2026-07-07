@@ -24,7 +24,11 @@ The wrappers keep Codex state in
 image tag.
 
 The image includes Poppler PDF text extraction tools such as `pdftotext`,
-`pdfinfo`, and likely `pdftohtml`.
+`pdfinfo`, and `pdftohtml`.
+
+`templates/codex-home/AGENTS.md` is a starter policy file for Codex home
+directories. Copy it into `~/.local/share/codexcli/codex-home/AGENTS.md` if you
+want these operating rules to apply across sessions.
 
 ## Modes
 
@@ -53,3 +57,6 @@ exists; inspect or remove that container explicitly before retrying.
 Do not run two agents in the same checkout. Container separation does not
 prevent both agents from editing the same files, index, or branch, so changes
 can be overwritten or combined unpredictably. Use one Git worktree per agent.
+
+See `docs/runtime-notes.md` for runtime caveats, including Git hook handling in
+mounted repositories.

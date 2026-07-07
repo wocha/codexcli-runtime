@@ -1,5 +1,9 @@
 # Codex operating rules
 
+This file is a template for a shared Codex home policy. Copy it to
+`~/.local/share/codexcli/codex-home/AGENTS.md` to apply these rules across
+runtime sessions.
+
 ## Working style
 
 * Diagnose before editing.
